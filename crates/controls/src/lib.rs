@@ -2525,8 +2525,26 @@ mod game {
             }
         };
         // `*level` values: the throttle level (config::LEVEL).
+
+        // let throttle = k.throttle;
+        // let level = |v: f32| if v == config::LEVEL { throttle } else { v };
+        // `*level` values: Q3 HE W -> RT, S -> LT.
+        // If the analog helper is unavailable, retain the original pressure-meter behavior.
+        let analog_split = hooks::analog_pressure();
         let throttle = k.throttle;
-        let level = |v: f32| if v == config::LEVEL { throttle } else { v };
+
+        let level_for_key = |code: u16, v: f32| {
+            if v != config::LEVEL {
+                return v;
+            }
+
+            match (code, analog_split) {
+                (0x57, Some([_, right])) => right, // W -> RT
+                (0x53, Some([left, _])) => left,   // S -> LT
+                _ => throttle,
+            }
+        };
+
         let mut level_step = 0.0f32;
         let mut new_presses: Vec<(u16, Vec<Target>)> = Vec::new();
         // Keys the mod presses in the game's input queue this tick.
@@ -2627,9 +2645,14 @@ mod game {
                     (from, to) => (now + u64::from(from), now + u64::from(to)),
                 };
                 match (&t.what, t.tap) {
+
+                    // (What::Action(_, Some(id), v), false) => {
+                    //     *values.entry(*id).or_insert(0.0) += level(*v);
+                    // }
                     (What::Action(_, Some(id), v), false) => {
-                        *values.entry(*id).or_insert(0.0) += level(*v);
+                        *values.entry(*id).or_insert(0.0) += level_for_key(code, *v);
                     }
+
                     (What::Action(_, Some(id), v), true) if pressed => k.taps.push((*id, level(*v), on, off)),
                     (What::Level(d), _) if pressed => level_step += *d,
                     (What::Pad(p), false) => pad(*p, &mut buttons, &mut lt, &mut rt, &mut stick),
@@ -2641,11 +2664,17 @@ mod game {
                 }
             }
         }
-        for (_, ts) in &k.toggled {
+        // for (_, ts) in &k.toggled {
+        //     for t in ts {
+        //         match &t.what {
+        //             What::Action(_, Some(id), v) => {
+        //                 *values.entry(*id).or_insert(0.0) += level(*v);
+        //             }
+        for (code, ts) in &k.toggled {
             for t in ts {
                 match &t.what {
                     What::Action(_, Some(id), v) => {
-                        *values.entry(*id).or_insert(0.0) += level(*v);
+                        *values.entry(*id).or_insert(0.0) += level_for_key(*code, *v);
                     }
                     What::Pad(p) => pad(*p, &mut buttons, &mut lt, &mut rt, &mut stick),
                     What::Key(c) => virt.push(*c),
@@ -2751,7 +2780,9 @@ mod game {
         // let split = k.split.levels;
         // External magnetic keyboard input takes priority over the mouse split meter.
         // S -> LT (left), W -> RT (right).
-        let analog_split = hooks::analog_pressure();
+
+        // let analog_split = hooks::analog_pressure();
+
         let split = analog_split.or(k.split.levels);
 
         if turned && k.pressure_held && split.is_none() {
@@ -3419,6 +3450,32 @@ mod game {
                 }
             }
         }
+
+        let analog_action_names = [
+            "VEH_ACCELERATE",
+            "VEH_CAR_ACCELERATE",
+            "VEH_BOAT_ACCELERATE",
+            "VEH_OAR_DRIVEN_BOAT_ACCELERATE",
+            "VEH_FLY_THROTTLE_UP",
+            "VEH_PLANE_THROTTLE_UP",
+            "VEH_PUSHBIKE_PEDAL",
+            "VEH_PUSHBIKE_PEDAL_ALT",
+
+            "VEH_BRAKE",
+            "VEH_CAR_BRAKE",
+            "VEH_BOAT_BRAKE",
+            "VEH_PUSHBIKE_FRONT_BRAKE",
+            "VEH_FLY_THROTTLE_DOWN",
+            "VEH_PLANE_THROTTLE_DOWN",
+        ];
+
+        let analog_action_ids: Vec<usize> = analog_action_names
+            .iter()
+            .filter_map(|name| k.action_id(name))
+            .collect();
+
+        hooks::set_analog_actions(&analog_action_ids);
+
         hooks::publish(&drive);
         if k.installed.pad {
             hooks::set_pad(buttons, lt, rt, stick);

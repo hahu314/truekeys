@@ -173,6 +173,33 @@ static ANALOG_PRESSURE: [AtomicU32; 2] = [
 
 static ANALOG_PRESSURE_ON: AtomicBool = AtomicBool::new(false);
 
+// Actions whose native keyboard values must be overridden by Q3 HE analog input.
+#[allow(clippy::declare_interior_mutable_const)]
+const ANALOG_ID_ZERO: AtomicUsize = AtomicUsize::new(0);
+
+static ANALOG_ACTION_IDS: [AtomicUsize; 16] = [ANALOG_ID_ZERO; 16];
+static ANALOG_ACTION_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+/// Publish the actions controlled by the external analog keyboard.
+pub fn set_analog_actions(ids: &[usize]) {
+    let n = ids.len().min(ANALOG_ACTION_IDS.len());
+
+    for (slot, &id) in ANALOG_ACTION_IDS.iter().zip(ids.iter()).take(n) {
+        slot.store(id, Ordering::Relaxed);
+    }
+
+    ANALOG_ACTION_COUNT.store(n, Ordering::Release);
+}
+
+#[inline]
+fn is_analog_action(id: usize) -> bool {
+    let n = ANALOG_ACTION_COUNT.load(Ordering::Acquire);
+
+    ANALOG_ACTION_IDS[..n]
+        .iter()
+        .any(|slot| slot.load(Ordering::Relaxed) == id)
+}
+
 /// Set external analog trigger levels. Values are in 0.0..=1.0.
 pub fn set_analog_pressure(left: f32, right: f32) {
     let left = if left.is_finite() {
@@ -370,21 +397,57 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8, counte
     if let Some(c) = counter.get(id) {
         c.fetch_add(1, Ordering::Relaxed);
     }
+
+    // let mut copy = original.read_unaligned();
+    // // The game's own values of a pressure action at the meter's level (the mod's `*level` values
+    // // have it already).
+    // if let Some((m, p)) = pressure {
+    //     copy[1] = (f32::from_bits(copy[1]) * m).to_bits();
+    //     copy[3] = (f32::from_bits(copy[3]) * p).to_bits();
+    // }
+    // if cur != 0.0 {
+    //     copy[0] = SOURCE;
+    // }
+    // copy[1] = further(f32::from_bits(copy[1]), cur).to_bits();
+    // if prev != 0.0 {
+    //     copy[2] = SOURCE;
+    // }
+    // copy[3] = further(f32::from_bits(copy[3]), prev).to_bits();
     let mut copy = original.read_unaligned();
-    // The game's own values of a pressure action at the meter's level (the mod's `*level` values
-    // have it already).
-    if let Some((m, p)) = pressure {
-        copy[1] = (f32::from_bits(copy[1]) * m).to_bits();
-        copy[3] = (f32::from_bits(copy[3]) * p).to_bits();
+
+    let analog_override =
+        ANALOG_PRESSURE_ON.load(Ordering::Acquire) && is_analog_action(id);
+
+    if analog_override {
+        // Q3 HE analog input has priority over the game's native 0/1 keyboard input.
+        // Also write zero on release, otherwise native keyboard input would remain active.
+        if cur != 0.0 {
+            copy[0] = SOURCE;
+        }
+        copy[1] = cur.to_bits();
+
+        if prev != 0.0 {
+            copy[2] = SOURCE;
+        }
+        copy[3] = prev.to_bits();
+    } else {
+        // Keep the original behavior for every other action.
+        if let Some((m, p)) = pressure {
+            copy[1] = (f32::from_bits(copy[1]) * m).to_bits();
+            copy[3] = (f32::from_bits(copy[3]) * p).to_bits();
+        }
+
+        if cur != 0.0 {
+            copy[0] = SOURCE;
+        }
+        copy[1] = further(f32::from_bits(copy[1]), cur).to_bits();
+
+        if prev != 0.0 {
+            copy[2] = SOURCE;
+        }
+        copy[3] = further(f32::from_bits(copy[3]), prev).to_bits();
     }
-    if cur != 0.0 {
-        copy[0] = SOURCE;
-    }
-    copy[1] = further(f32::from_bits(copy[1]), cur).to_bits();
-    if prev != 0.0 {
-        copy[2] = SOURCE;
-    }
-    copy[3] = further(f32::from_bits(copy[3]), prev).to_bits();
+
     let cell = &CELLS[CELL_AT.fetch_add(1, Ordering::Relaxed) % CELLS.len()];
     let out = cell.0.get();
     // The mod's history ring: a 0 entry at time 0 (long ago), then the changes, oldest first.
