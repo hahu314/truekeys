@@ -1846,13 +1846,23 @@ mod game {
 
         // TrueKeys：每帧更新磁轴力度
         // Keychron Q3 HE 磁轴输入
-        host::analog::poll();
+        // host::analog::poll();
+        //
+        // let (left, right) = host::analog::pressure();
+        //
+        // // left = S / LT
+        // // right = W / RT
+        // hooks::set_analog_pressure(left, right);
 
-        let (left, right) = host::analog::pressure();
+        host::analog::poll();
 
         // left = S / LT
         // right = W / RT
-        hooks::set_analog_pressure(left, right);
+        if let Some((left, right)) = host::analog::pressure() {
+            hooks::set_analog_pressure(left, right);
+        } else {
+            hooks::clear_analog_pressure();
+        }
 
 
         // Keys. The game's keyboard table has the keyboard (only while the game has focus);
@@ -3232,6 +3242,33 @@ mod game {
             k.stats_at = now;
         }
 
+        // Keychron Q3 HE：需要被模拟力度覆盖的车辆动作。
+        let analog_action_names = [
+            "VEH_ACCELERATE",
+            "VEH_CAR_ACCELERATE",
+            "VEH_BOAT_ACCELERATE",
+            "VEH_OAR_DRIVEN_BOAT_ACCELERATE",
+            "VEH_FLY_THROTTLE_UP",
+            "VEH_PLANE_THROTTLE_UP",
+            "VEH_PUSHBIKE_PEDAL",
+            "VEH_PUSHBIKE_PEDAL_ALT",
+
+            "VEH_BRAKE",
+            "VEH_CAR_BRAKE",
+            "VEH_BOAT_BRAKE",
+            "VEH_PUSHBIKE_FRONT_BRAKE",
+            "VEH_FLY_THROTTLE_DOWN",
+            "VEH_PLANE_THROTTLE_DOWN",
+        ];
+
+        let analog_action_ids: Vec<usize> = analog_action_names
+            .iter()
+            .filter_map(|name| k.action_id(name))
+            .collect();
+
+        // 注册模拟覆盖动作。
+        hooks::set_analog_actions(&analog_action_ids);
+
         // Publish: every action with a value now or last tick (so "just released" reads right).
         let mut drive = Vec::new();
         let mut unbound: Vec<usize> = Vec::new();
@@ -3246,7 +3283,21 @@ mod game {
         // change to 0 so hold-time and tap checks after a release still see the press.
         // SAFETY: the input clock is a u32 in the mapped image.
         let clock = unsafe { ((base + hooks::INPUT_CLOCK) as *const u32).read_unaligned() };
-        let ids: Vec<usize> = next_last.keys().chain(k.last.keys()).chain(k.hist.keys()).copied().collect();
+        // let ids: Vec<usize> = next_last.keys().chain(k.last.keys()).chain(k.hist.keys()).copied().collect();
+        let mut ids: Vec<usize> = next_last
+            .keys()
+            .chain(k.last.keys())
+            .chain(k.hist.keys())
+            .copied()
+            .collect();
+
+        // helper 正在提供有效数据时，即使力度为 0，也必须创建 Drive Slot。
+        // 否则游戏原生键盘输入可能绕过模拟力度覆盖。
+        if hooks::analog_pressure().is_some() {
+            ids.extend(analog_action_ids.iter().copied());
+        }
+
+
         for &id in &ids {
             let v = next_last.get(&id).copied().unwrap_or(0.0);
             let h = k.hist.entry(id).or_default();
@@ -3464,30 +3515,30 @@ mod game {
             }
         }
 
-        let analog_action_names = [
-            "VEH_ACCELERATE",
-            "VEH_CAR_ACCELERATE",
-            "VEH_BOAT_ACCELERATE",
-            "VEH_OAR_DRIVEN_BOAT_ACCELERATE",
-            "VEH_FLY_THROTTLE_UP",
-            "VEH_PLANE_THROTTLE_UP",
-            "VEH_PUSHBIKE_PEDAL",
-            "VEH_PUSHBIKE_PEDAL_ALT",
-
-            "VEH_BRAKE",
-            "VEH_CAR_BRAKE",
-            "VEH_BOAT_BRAKE",
-            "VEH_PUSHBIKE_FRONT_BRAKE",
-            "VEH_FLY_THROTTLE_DOWN",
-            "VEH_PLANE_THROTTLE_DOWN",
-        ];
-
-        let analog_action_ids: Vec<usize> = analog_action_names
-            .iter()
-            .filter_map(|name| k.action_id(name))
-            .collect();
-
-        hooks::set_analog_actions(&analog_action_ids);
+        // let analog_action_names = [
+        //     "VEH_ACCELERATE",
+        //     "VEH_CAR_ACCELERATE",
+        //     "VEH_BOAT_ACCELERATE",
+        //     "VEH_OAR_DRIVEN_BOAT_ACCELERATE",
+        //     "VEH_FLY_THROTTLE_UP",
+        //     "VEH_PLANE_THROTTLE_UP",
+        //     "VEH_PUSHBIKE_PEDAL",
+        //     "VEH_PUSHBIKE_PEDAL_ALT",
+        //
+        //     "VEH_BRAKE",
+        //     "VEH_CAR_BRAKE",
+        //     "VEH_BOAT_BRAKE",
+        //     "VEH_PUSHBIKE_FRONT_BRAKE",
+        //     "VEH_FLY_THROTTLE_DOWN",
+        //     "VEH_PLANE_THROTTLE_DOWN",
+        // ];
+        //
+        // let analog_action_ids: Vec<usize> = analog_action_names
+        //     .iter()
+        //     .filter_map(|name| k.action_id(name))
+        //     .collect();
+        //
+        // hooks::set_analog_actions(&analog_action_ids);
 
         hooks::publish(&drive);
         if k.installed.pad {

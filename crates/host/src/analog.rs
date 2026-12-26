@@ -251,17 +251,32 @@ pub fn poll() {
     );
 }
 
-/// 返回 LT、RT。超过 200ms 没有收到数据时自动归零。
-pub fn pressure() -> (f32, f32) {
+// /// 返回 LT、RT。超过 200ms 没有收到数据时自动归零。
+// pub fn pressure() -> (f32, f32) {
+//     let now = crate::sys::now_ms() as u32;
+//     let last = LAST_RECEIVED_MS.load(Ordering::Acquire);
+//
+//     if last == 0 || now.wrapping_sub(last) > 200 {
+//         return (0.0, 0.0);
+//     }
+//
+//     (
+//         f32::from_bits(LEFT.load(Ordering::Relaxed)),
+//         f32::from_bits(RIGHT.load(Ordering::Relaxed)),
+//     )
+// }
+
+/// 返回 LT、RT。超过 200ms 没有收到数据时返回 None。
+pub fn pressure() -> Option<(f32, f32)> {
     let now = crate::sys::now_ms() as u32;
     let last = LAST_RECEIVED_MS.load(Ordering::Acquire);
 
     if last == 0 || now.wrapping_sub(last) > 200 {
-        return (0.0, 0.0);
+        return None;
     }
 
-    (
+    Some((
         f32::from_bits(LEFT.load(Ordering::Relaxed)),
         f32::from_bits(RIGHT.load(Ordering::Relaxed)),
-    )
+    ))
 }
