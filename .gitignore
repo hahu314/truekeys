@@ -3,3 +3,5 @@
 *.tmp
 __pycache__/
 /installer/target
+/.idea/
+/analog-input/target/
