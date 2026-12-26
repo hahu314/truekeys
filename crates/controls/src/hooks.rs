@@ -22,7 +22,7 @@
 use alloc::string::String;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
-use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering, AtomicBool};
 
 use host::hooks::{redirect_with_tail_jumps, CallSite, HookStatus, TailJumpSite};
 
@@ -163,6 +163,52 @@ fn find(state: usize) -> Option<(usize, f32, f32)> {
 /// trigger's, the right one's (the same unless split, meter.rs), and the shared one for actions that
 /// are neither.
 static PRESSURE: [AtomicU32; 3] = [const { AtomicU32::new(0x3F80_0000) }; 3];
+
+// External analog trigger input.
+// left = S / LT, right = W / RT.
+static ANALOG_PRESSURE: [AtomicU32; 2] = [
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+];
+
+static ANALOG_PRESSURE_ON: AtomicBool = AtomicBool::new(false);
+
+/// Set external analog trigger levels. Values are in 0.0..=1.0.
+pub fn set_analog_pressure(left: f32, right: f32) {
+    let left = if left.is_finite() {
+        left.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    let right = if right.is_finite() {
+        right.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    ANALOG_PRESSURE[0].store(left.to_bits(), Ordering::Relaxed);
+    ANALOG_PRESSURE[1].store(right.to_bits(), Ordering::Relaxed);
+    ANALOG_PRESSURE_ON.store(true, Ordering::Release);
+}
+
+/// Read external analog trigger levels.
+pub fn analog_pressure() -> Option<[f32; 2]> {
+    if !ANALOG_PRESSURE_ON.load(Ordering::Acquire) {
+        return None;
+    }
+
+    Some([
+        f32::from_bits(ANALOG_PRESSURE[0].load(Ordering::Relaxed)),
+        f32::from_bits(ANALOG_PRESSURE[1].load(Ordering::Relaxed)),
+    ])
+}
+
+/// Disable external analog input.
+pub fn clear_analog_pressure() {
+    ANALOG_PRESSURE_ON.store(false, Ordering::Release);
+}
+
 /// The level one frame before: the game's "previous" value is scaled with it, so raising the meter
 /// from zero shows as a new press (previous 0, now not).
 static PRESSURE_PREV: [AtomicU32; 3] = [const { AtomicU32::new(0x3F80_0000) }; 3];

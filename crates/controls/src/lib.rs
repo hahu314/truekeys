@@ -1844,6 +1844,17 @@ mod game {
         }
         let now = sys::now_ms();
 
+        // TrueKeys：每帧更新磁轴力度
+        // Keychron Q3 HE 磁轴输入
+        host::analog::poll();
+
+        let (left, right) = host::analog::pressure();
+
+        // left = S / LT
+        // right = W / RT
+        hooks::set_analog_pressure(left, right);
+
+
         // Keys. The game's keyboard table has the keyboard (only while the game has focus);
         // mouse buttons come from Windows while the game's window is in front.
         if host::native::on() {
@@ -2736,7 +2747,13 @@ mod game {
         let (repress, turned) = k.repress.step(k.throttle, now);
         let meter_zero = k.pressure_held && (k.throttle <= hooks::RELEASED_AT || repress);
         // Split (meter.rs): each trigger's button goes by its own level, and there are no reps.
-        let split = k.split.levels;
+
+        // let split = k.split.levels;
+        // External magnetic keyboard input takes priority over the mouse split meter.
+        // S -> LT (left), W -> RT (right).
+        let analog_split = hooks::analog_pressure();
+        let split = analog_split.or(k.split.levels);
+
         if turned && k.pressure_held && split.is_none() {
             let pct = crate::meter::reported_percent(k.throttle);
             k.log.line(&alloc::format!("PRESSURE meter turned back up at {pct}%: a new press of the held trigger buttons"));
@@ -2747,10 +2764,21 @@ mod game {
             k.cfg.keybind.iter().any(|(a, kc)| *kc == c && crate::meter::side(a) == Some(side) && k.cfg.pressure_actions.iter().any(|p| p == a))
         };
         let triggers_held = [0, 1].map(|side| held.iter().any(|&c| trigger_button(c, side)));
+
+        // let at_zero = |c: u16| match split {
+        //     Some(levels) => k.pressure_held && (0..2).any(|i| levels[i] <= hooks::RELEASED_AT && trigger_button(c, i)),
+        //     None => meter_zero && pressure_button(c),
+        // };
         let at_zero = |c: u16| match split {
-            Some(levels) => k.pressure_held && (0..2).any(|i| levels[i] <= hooks::RELEASED_AT && trigger_button(c, i)),
+            Some(levels) => {
+                (k.pressure_held || analog_split.is_some())
+                    && (0..2).any(|i| {
+                    levels[i] <= hooks::RELEASED_AT && trigger_button(c, i)
+                })
+            }
             None => meter_zero && pressure_button(c),
         };
+
         let mut let_go = false;
         for &c in &held {
             if config::is_mouse_button(c) && k.cfg.keybind.iter().any(|(_, kc)| *kc == c) && !layer_binds(c)

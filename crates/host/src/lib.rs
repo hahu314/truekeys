@@ -22,6 +22,7 @@ pub mod log;
 pub mod mem;
 pub mod native;
 pub mod win;
+pub mod analog;
 
 pub mod game;
 pub mod hash;
