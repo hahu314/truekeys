@@ -31,11 +31,19 @@ struct Entry {
 
 /// Output of one frame's [`TapHold::step`].
 #[derive(Clone, Debug, Default, PartialEq)]
+
+// pub struct Step {
+//     /// `hold:` targets currently held down this frame.
+//     pub held: Vec<Target>,
+//     /// `short:` targets just triggered on release: `(target, on_ms, off_ms)`.
+//     pub fired: Vec<(Target, u64, u64)>,
+// }
+
 pub struct Step {
-    /// `hold:` targets currently held down this frame.
-    pub held: Vec<Target>,
-    /// `short:` targets just triggered on release: `(target, on_ms, off_ms)`.
-    pub fired: Vec<(Target, u64, u64)>,
+    /// `hold:` targets currently held down this frame: `(key_code, target)`.
+    pub held: Vec<(u16, Target)>,
+    /// `short:` targets just triggered on release: `(key_code, target, on_ms, off_ms)`.
+    pub fired: Vec<(u16, Target, u64, u64)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -100,7 +108,8 @@ impl TapHold {
                 if e.entered_hold {
                     for t in &e.targets {
                         if t.hold {
-                            out.held.push(t.clone());
+                            // out.held.push(t.clone());
+                            out.held.push((e.code, t.clone()));
                         }
                     }
                 }
@@ -112,7 +121,8 @@ impl TapHold {
                             (0, 0) => (0, tap_ms),
                             (a, b) => (u64::from(a), u64::from(b)),
                         };
-                        out.fired.push((t.clone(), now + from, now + to));
+                        // out.fired.push((t.clone(), now + from, now + to));
+                        out.fired.push((e.code, t.clone(), now + from, now + to));
                     }
                 }
             }
@@ -156,8 +166,10 @@ mod tests {
         let s3 = th.step(210, cfg.hold_ms, cfg.tap_ms, true, &[], |c| c == e, |c| cfg.lookup(&chain, c));
         assert!(s3.held.is_empty());
         assert_eq!(s3.fired.len(), 2);
-        assert_eq!((&s3.fired[0].0.what, s3.fired[0].1, s3.fired[0].2), (&What::Key(f21), 210, 290));
-        assert_eq!((&s3.fired[1].0.what, s3.fired[1].1, s3.fired[1].2), (&What::Key(f22), 325, 405));
+        // assert_eq!((&s3.fired[0].0.what, s3.fired[0].1, s3.fired[0].2), (&What::Key(f21), 210, 290));
+        // assert_eq!((&s3.fired[1].0.what, s3.fired[1].1, s3.fired[1].2), (&What::Key(f22), 325, 405));
+        assert_eq!((&s3.fired[0].1.what, s3.fired[0].2, s3.fired[0].3), (&What::Key(f21), 210, 290));
+        assert_eq!((&s3.fired[1].1.what, s3.fired[1].2, s3.fired[1].3), (&What::Key(f22), 325, 405));
     }
 
     #[test]
@@ -175,7 +187,8 @@ mod tests {
         // At t=320 (elapsed == 220ms): hold begins.
         let s3 = th.step(320, cfg.hold_ms, cfg.tap_ms, true, &[e], |c| c == e, |c| cfg.lookup(&chain, c));
         assert_eq!(s3.held.len(), 1);
-        assert_eq!(s3.held[0].what, What::Key(f22));
+        // assert_eq!(s3.held[0].what, What::Key(f22));
+        assert_eq!(s3.held[0].1.what, What::Key(f22));
         assert!(s3.fired.is_empty());
         // Still held at t=900.
         let s4 = th.step(900, cfg.hold_ms, cfg.tap_ms, true, &[e], |c| c == e, |c| cfg.lookup(&chain, c));

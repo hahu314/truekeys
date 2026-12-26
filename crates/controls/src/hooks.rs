@@ -324,17 +324,17 @@ static CELL_AT: AtomicUsize = AtomicUsize::new(0);
 
 #[unsafe(naked)]
 unsafe extern "system" fn row_thunk_now(_: u32, _: *const Row, _: u32) -> *const Row {
-    core::arch::naked_asm!("mov r9, rdi", "jmp {}", sym row_now);
+    core::arch::naked_asm!("mov r9, rdi", "jmp {}", sym row_now)
 }
 
 #[unsafe(naked)]
 unsafe extern "system" fn row_thunk_prev(_: u32, _: *const Row, _: u32) -> *const Row {
-    core::arch::naked_asm!("mov r9, rdi", "jmp {}", sym row_prev);
+    core::arch::naked_asm!("mov r9, rdi", "jmp {}", sym row_prev)
 }
 
 #[unsafe(naked)]
 unsafe extern "system" fn row_thunk_hist(_: u32, _: *const Row, _: u32) -> *const Row {
-    core::arch::naked_asm!("mov r9, rsi", "jmp {}", sym row_hist);
+    core::arch::naked_asm!("mov r9, rsi", "jmp {}", sym row_hist)
 }
 
 pub static READ_HIST: [AtomicU32; ACTIONS] = [ZERO; ACTIONS];

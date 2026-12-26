@@ -2653,7 +2653,10 @@ mod game {
                         *values.entry(*id).or_insert(0.0) += level_for_key(code, *v);
                     }
 
-                    (What::Action(_, Some(id), v), true) if pressed => k.taps.push((*id, level(*v), on, off)),
+                    // (What::Action(_, Some(id), v), true) if pressed => k.taps.push((*id, level(*v), on, off)),
+                    (What::Action(_, Some(id), v), true) if pressed => {
+                        k.taps.push((*id, level_for_key(code, *v), on, off))
+                    }
                     (What::Level(d), _) if pressed => level_step += *d,
                     (What::Pad(p), false) => pad(*p, &mut buttons, &mut lt, &mut rt, &mut stick),
                     (What::Pad(p), true) if pressed => k.pad_taps.push((*p, on, off)),
@@ -2692,19 +2695,29 @@ mod game {
             |c| k.down.get(&c).copied().unwrap_or(false),
             |c| k.cfg.lookup(&chain, c),
         );
-        for t in &tap_hold_step.held {
+        // for t in &tap_hold_step.held {
+        //     match &t.what {
+        //         What::Action(_, Some(id), v) => {
+        //             *values.entry(*id).or_insert(0.0) += level(*v);
+        //         }
+        for (code, t) in &tap_hold_step.held {
             match &t.what {
                 What::Action(_, Some(id), v) => {
-                    *values.entry(*id).or_insert(0.0) += level(*v);
+                    *values.entry(*id).or_insert(0.0) += level_for_key(*code, *v);
                 }
                 What::Pad(p) => pad(*p, &mut buttons, &mut lt, &mut rt, &mut stick),
                 What::Key(c) => virt.push(*c),
                 _ => {}
             }
         }
-        for (t, on, off) in tap_hold_step.fired {
+        // for (t, on, off) in tap_hold_step.fired {
+        //     match t.what {
+        //         What::Action(_, Some(id), v) => k.taps.push((id, level(v), on, off)),
+        for (code, t, on, off) in tap_hold_step.fired {
             match t.what {
-                What::Action(_, Some(id), v) => k.taps.push((id, level(v), on, off)),
+                What::Action(_, Some(id), v) => {
+                    k.taps.push((id, level_for_key(code, v), on, off))
+                }
                 What::Pad(p) => k.pad_taps.push((p, on, off)),
                 What::Key(c) => k.key_taps.push((c, on, off)),
                 _ => {}
